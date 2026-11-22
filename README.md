@@ -1,3 +1,17 @@
+### A note about this project
+
+This project started because I was bored during a presentation and decided to see what I could build with AI as a coding collaborator.
+
+What began as a little experiment turned into a surprisingly interesting learning experience. I've learned quite a bit along the way, both about the project itself and about working with AI.
+
+Knowing what I know today, I'd probably start from scratch with a cleaner architecture rather than keep patching the original.
+
+**Project status:** This is a personal experiment, not an actively maintained project. I don't currently plan to fix bugs or add new features.
+
+That said, you're more than welcome to explore the code, learn from it, or fork the project and take it in your own direction.
+
+It was fun to build, I learned a lot, and perhaps someone else can get something useful out of it too. 🙂
+
 # Michael's Jobagent — 0.3.0
 
 A local-first personal job-search assistant for Jobnet, Jobindex and the employer career sites they link to.
