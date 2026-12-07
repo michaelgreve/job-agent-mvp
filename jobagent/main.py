@@ -551,12 +551,11 @@ async def _run_scan() -> None:
             if (
                 source_name.casefold() == "jobnet"
                 and discovery.total_available > discovery.listings_seen
-                and discovery.load_more_clicks == 0
                 and not discovery.checkpoint_reached
             ):
                 SCAN_STATE["errors"].append(
-                    f"Jobnet oplyste {discovery.total_available} resultater, men knappen "
-                    f"‘Indlæs flere job’ kunne ikke aktiveres. Kun {discovery.listings_seen} blev læst."
+                    f"Jobnet oplyste {discovery.total_available} resultater, men kun "
+                    f"{discovery.listings_seen} blev læst før scanningen stoppede."
                 )
             SCAN_STATE["limit_reached"] = bool(SCAN_STATE.get("limit_reached")) or discovery.limit_reached
 
