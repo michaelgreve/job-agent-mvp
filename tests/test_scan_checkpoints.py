@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 
+import pytest
+
 from jobagent import main
 from jobagent.config import DEFAULT_PROFILE, normalize_searches_config
 from jobagent.extractors import (
@@ -209,3 +211,19 @@ def test_jobnet_structured_cards_are_all_scored_without_jobindex_candidate_cap(m
     assert main.SCAN_STATE["processed"] == 2
     assert main.SCAN_STATE["new"] == 2
     assert main.SCAN_STATE["prefiltered"] == 0
+
+@pytest.mark.parametrize("limited, phase", [(True, "partial"), (False, "complete_with_errors")])
+def test_unread_jobnet_results_hold_checkpoint(monkeypatch, limited, phase):
+    async def discover(*args, **kwargs):
+        return SearchDiscovery(cards=[], listings_seen=10, total_available=20,
+                               limit_reached=limited, checkpoint_supported=True)
+
+    monkeypatch.setattr(main, "load_json", lambda path: _search_config() if path == main.SEARCHES_PATH else DEFAULT_PROFILE)
+    monkeypatch.setattr(main, "discover_search_results", discover)
+    monkeypatch.setattr(main, "SCAN_STATE", main._new_scan_state())
+    asyncio.run(main._run_scan())
+
+    assert main.SCAN_STATE["phase"] == phase
+    assert bool(main.SCAN_STATE["errors"]) == (not limited)
+    assert main.SCAN_STATE["checkpoints_held"] == 1
+    assert main.SCAN_STATE["checkpoints_committed"] == 0
