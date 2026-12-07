@@ -189,7 +189,7 @@ function renderScanStatus(scan){
   panel.classList.remove('hidden','scan-error','scan-complete');
   if(scan.phase==='failed'||scan.phase==='complete_with_errors')panel.classList.add('scan-error');
   if(scan.phase==='complete')panel.classList.add('scan-complete');
-  $('#scanIcon').innerHTML=active?'<span class="spinner"></span>':scan.phase==='failed'?'!':'✓';
+  $('#scanIcon').innerHTML=active?'<span class="spinner"></span>':scan.phase==='partial'?'…':scan.phase==='failed'?'!':'✓';
   $('#scanMessage').textContent=scan.message||'Scanner…';
   const rejected=(scan.prefiltered||0)+(scan.filtered||0);
   const batches=Number(scan.api_batches||0); const batchText=batches?` · ${batches} resultatindlæsninger`:'';

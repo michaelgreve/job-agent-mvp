@@ -478,6 +478,7 @@ async def _run_scan() -> None:
     run_started_at = str(SCAN_STATE.get("started_at") or utcnow())
     pending_checkpoints: list[tuple[int, str]] = []
     checkpoint_blockers: list[str] = []
+    jobnet_partial = False
 
     try:
         for search_number, (config_index, search) in enumerate(searches, start=1):
@@ -548,7 +549,9 @@ async def _run_scan() -> None:
             SCAN_STATE["total_available"] = max(
                 int(SCAN_STATE.get("total_available", 0)), discovery.total_available
             )
-            if (
+            if source_name.casefold() == "jobnet" and discovery.limit_reached and not discovery.checkpoint_reached:
+                jobnet_partial = True
+            elif (
                 source_name.casefold() == "jobnet"
                 and discovery.total_available > discovery.listings_seen
                 and not discovery.checkpoint_reached
@@ -687,6 +690,14 @@ async def _run_scan() -> None:
             )
 
         limit_note = " Søgeresultatgrænsen blev nået." if SCAN_STATE.get("limit_reached") else ""
+        phase = "complete"
+        summary = "Færdig"
+        if error_count:
+            phase = "complete_with_errors"
+        elif jobnet_partial:
+            phase = "partial"
+            summary = "Delvis scanning: søgeresultatgrænsen blev nået"
+            limit_note = ""
         checkpoint_note = f" {SCAN_STATE['checkpoint_message']}" if SCAN_STATE.get("checkpoint_message") else ""
         fallback_note = (
             f" {SCAN_STATE['detail_fallbacks']} Jobindex-opslag blev reddet fra resultatkortet."
@@ -694,9 +705,9 @@ async def _run_scan() -> None:
         )
         SCAN_STATE.update({
             "running": False,
-            "phase": "complete" if not error_count else "complete_with_errors",
+            "phase": phase,
             "message": (
-                f"Færdig: {SCAN_STATE['listings_seen']} jobkort set, "
+                f"{summary}: {SCAN_STATE['listings_seen']} jobkort set, "
                 f"{SCAN_STATE['new']} nye, {SCAN_STATE['duplicates']} dubletter, "
                 f"{SCAN_STATE['filtered'] + SCAN_STATE['prefiltered']} frasorteret og {error_count} fejl."
                 f"{limit_note}{fallback_note}{checkpoint_note}"
