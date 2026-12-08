@@ -1052,6 +1052,19 @@ def _apply_publication_checkpoint(
     return kept, reached, newest, oldest
 
 
+def _result_card_key(candidate: str, job_data: dict[str, Any] | None) -> str:
+    parsed = urlparse(candidate)
+    source_job_id = str((job_data or {}).get("source_job_id") or "").strip()
+    source = str((job_data or {}).get("source") or "").strip()
+    if not source_job_id and "jobnet.dk" in parsed.netloc.casefold():
+        match = re.search(r"/find-job/([^/?#]+)", parsed.path, re.I)
+        if match:
+            source, source_job_id = "jobnet", match.group(1)
+    if not source_job_id and "jobindex.dk" in parsed.netloc.casefold():
+        source, source_job_id = "jobindex", _jobindex_source_job_id(candidate)
+    return f"{source}:{source_job_id}" if source_job_id else candidate
+
+
 def _normalise_result_cards(
     search_url: str,
     raw_cards: list[dict[str, Any]],
@@ -1084,15 +1097,7 @@ def _normalise_result_cards(
             parsed = urlparse(candidate)
         else:
             candidate = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", parsed.query, ""))
-        source_job_id = str((job_data or {}).get("source_job_id") or "").strip()
-        source = str((job_data or {}).get("source") or "").strip()
-        if not source_job_id and "jobnet.dk" in parsed.netloc.casefold():
-            match = re.search(r"/find-job/([^/?#]+)", parsed.path, re.I)
-            if match:
-                source, source_job_id = "jobnet", match.group(1)
-        if not source_job_id and "jobindex.dk" in parsed.netloc.casefold():
-            source, source_job_id = "jobindex", _jobindex_source_job_id(candidate)
-        dedupe_key = f"{source}:{source_job_id}" if source_job_id else candidate
+        dedupe_key = _result_card_key(candidate, job_data)
         if dedupe_key in seen:
             continue
         seen.add(dedupe_key)
@@ -1365,14 +1370,15 @@ async def discover_search_results(
     def merged_cards(dom_cards: list[SearchResultCard]) -> list[SearchResultCard]:
         merged: dict[str, SearchResultCard] = dict(api_cards)
         for card in dom_cards:
-            existing = merged.get(card.url)
+            key = _result_card_key(card.url, card.job_data)
+            existing = merged.get(key)
             if existing:
                 if not existing.title and card.title:
                     existing.title = card.title
                 if len(card.snippet) > len(existing.snippet):
                     existing.snippet = card.snippet
             else:
-                merged[card.url] = card
+                merged[key] = card
         return list(merged.values())
 
     async with async_playwright() as p:
@@ -1389,7 +1395,7 @@ async def discover_search_results(
                 if batch:
                     api_batches += 1
                     for card in batch:
-                        api_cards.setdefault(card.url, card)
+                        api_cards.setdefault(_result_card_key(card.url, card.job_data), card)
                 total_available = max(total_available, _find_total_count(payload))
             except Exception:
                 # DOM extraction remains available; a malformed telemetry response
