@@ -178,6 +178,12 @@ def test_archived_jobs_still_participate_in_duplicate_detection(tmp_path, monkey
             ),
         ).lastrowid
 
+        # Put the archived advert outside the window used for fuzzy comparison.
+        conn.executemany(
+            "INSERT INTO jobs(title,discovered_at,updated_at) VALUES(?,?,?)",
+            [("Unrelated advert", "2099-01-01", now)] * 1500,
+        )
+
     result = main._store_job({
         "source": "jobnet",
         "source_job_id": "archived-duplicate-1",
@@ -197,4 +203,23 @@ def test_archived_jobs_still_participate_in_duplicate_detection(tmp_path, monkey
         ).fetchone()
         count = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
     assert dict(row) == {"status": "shortlisted", "archived": 1}
-    assert count == 1
+    assert count == 1501
+
+def test_cross_portal_duplicate_preserves_description_and_source_identity(tmp_path, monkeypatch):
+    database = tmp_path / "jobs.db"
+    monkeypatch.setattr(main, "connection", lambda: _isolated_connection(database))
+    monkeypatch.setattr(main, "load_json", lambda path: {})
+    original = {
+        "source": "manual", "title": "Technician", "source_url": "https://example.org/job/7",
+        "description": "Install and maintain automation equipment.",
+    }
+    first = main._store_job(dict(original))
+    result = main._store_job({
+        **original, "source": "historik", "source_job_id": "foreign-id", "description": "Install",
+    })
+    assert result["duplicate"] and result["id"] == first["id"]
+    assert not result["enriched"]
+    with _isolated_connection(database) as conn:
+        row = conn.execute("SELECT description,source_job_id FROM jobs").fetchone()
+        assert row["description"] == original["description"]
+        assert not row["source_job_id"]
