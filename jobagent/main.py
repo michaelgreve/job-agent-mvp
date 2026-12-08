@@ -661,14 +661,17 @@ async def _run_scan() -> None:
         if not error_count and not checkpoint_blockers and pending_checkpoints:
             latest_config = load_json(SEARCHES_PATH)
             latest_searches = latest_config.get("searches", [])
+            if latest_searches != configured_searches:
+                checkpoint_blockers.append("søgeindstillingerne blev ændret under scanningen")
+
+        if not error_count and not checkpoint_blockers and pending_checkpoints:
             committed_at = utcnow()
             for index, kind in pending_checkpoints:
-                if index >= len(latest_searches):
-                    continue
                 incremental = latest_searches[index].setdefault("incremental", {})
                 checkpoint = incremental.setdefault("checkpoint", {})
                 checkpoint.update({
                     "kind": kind,
+                    "search_url": latest_searches[index]["url"],
                     "value": run_started_at,
                     "committed_at": committed_at,
                 })

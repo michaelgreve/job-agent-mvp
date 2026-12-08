@@ -165,6 +165,10 @@ def normalize_searches_config(data: dict[str, Any]) -> dict[str, Any]:
             checkpoint = {}
             incremental["checkpoint"] = checkpoint
             changed = True
+        if source == "jobnet" and checkpoint.get("search_url") != search.get("url", ""):
+            # An unbound legacy timestamp cannot prove coverage of this query either.
+            checkpoint.update(search_url=search.get("url", ""), value="", committed_at="")
+            changed = True
         if source == "jobindex":
             patterns = search.get("link_patterns")
             if not isinstance(patterns, list):
