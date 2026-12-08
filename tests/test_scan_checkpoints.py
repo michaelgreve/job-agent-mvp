@@ -279,3 +279,35 @@ def test_jobnet_api_and_page_overlap(monkeypatch, limit, phase, committed):
     assert main.SCAN_STATE["processed"] == min(limit, 26)
     assert main.SCAN_STATE["phase"] == phase
     assert main.SCAN_STATE["checkpoints_committed"] == save.call_count == committed
+
+
+def test_jobnet_checkpoint_follows_url_not_result_limit():
+    config = normalize_searches_config(_search_config())
+    search = config["searches"][0]
+    checkpoint = search["incremental"]["checkpoint"]
+    checkpoint.update(value="2026-12-01", committed_at="2026-12-01")
+    config["scan"]["max_results_per_search"] = 100
+    normalize_searches_config(config)
+    assert checkpoint["value"] == "2026-12-01"
+
+    search["url"] += "&kmRadius=50"
+    normalize_searches_config(config)
+    assert checkpoint["search_url"] == search["url"]
+    assert checkpoint["value"] == checkpoint["committed_at"] == ""
+
+
+def test_search_changed_during_scan_does_not_inherit_checkpoint(monkeypatch):
+    config = _search_config()
+    edited = deepcopy(config)
+    edited["searches"][0]["url"] += "&kmRadius=50"
+    reads = iter([config, edited])
+    monkeypatch.setattr(main, "load_json", lambda path: next(reads) if path == main.SEARCHES_PATH else DEFAULT_PROFILE)
+    monkeypatch.setattr(main, "discover_search_results", AsyncMock(return_value=SearchDiscovery(
+        cards=[], listings_seen=0, checkpoint_supported=True,
+    )))
+    save = Mock()
+    monkeypatch.setattr(main, "save_json", save)
+    monkeypatch.setattr(main, "SCAN_STATE", main._new_scan_state())
+    asyncio.run(main._run_scan())
+    save.assert_not_called()
+    assert main.SCAN_STATE["checkpoints_held"] == 1
