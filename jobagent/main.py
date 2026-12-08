@@ -287,9 +287,11 @@ def _enrich_duplicate(conn: Any, job_id: int, incoming: dict[str, Any], profile:
     merged = dict(row)
     changed = False
     simple_fields = [
-        "employer", "location", "application_url", "source_job_id",
+        "employer", "location", "application_url",
         "date_posted", "deadline", "employment_type",
     ]
+    if incoming.get("source") == merged.get("source"):
+        simple_fields.append("source_job_id")
     for field in simple_fields:
         value = str(incoming.get(field) or "").strip()
         if value and _missing(merged.get(field)):
@@ -298,7 +300,10 @@ def _enrich_duplicate(conn: Any, job_id: int, incoming: dict[str, Any], profile:
 
     incoming_description = str(incoming.get("description") or "").strip()
     existing_description = str(merged.get("description") or "").strip()
-    if incoming_description and (len(existing_description) < 80 or len(incoming_description) > len(existing_description) * 1.20):
+    required_length = len(existing_description)
+    if required_length >= 80:
+        required_length *= 1.20
+    if len(incoming_description) > required_length:
         merged["description"] = incoming_description
         changed = True
 
@@ -356,9 +361,20 @@ def _store_job(data: dict[str, Any], initial_status: str | None = None) -> dict[
     now = utcnow()
 
     with connection() as conn:
-        existing = rows_to_dicts(conn.execute(
-            "SELECT * FROM jobs WHERE duplicate_of IS NULL ORDER BY discovered_at DESC LIMIT 1500"
-        ).fetchall())
+        # Indexed advert identities remain reliable even outside the fuzzy-search window.
+        exact = conn.execute(
+            """SELECT * FROM jobs WHERE duplicate_of IS NULL AND
+               ((source=? AND source_job_id=?) OR canonical_url=?)
+               ORDER BY (source=? AND source_job_id=?) DESC, discovered_at DESC, id DESC LIMIT 1""",
+            (data.get("source"), data.get("source_job_id") or None, data["canonical_url"] or None,
+             data.get("source"), data.get("source_job_id") or None),
+        ).fetchone()
+        if exact:
+            existing = [dict(exact)]
+        else:
+            existing = rows_to_dicts(conn.execute(
+                "SELECT * FROM jobs WHERE duplicate_of IS NULL ORDER BY discovered_at DESC LIMIT 1500"
+            ).fetchall())
         duplicate_id = None
         duplicate_reason = ""
         best_similarity = 0.0
