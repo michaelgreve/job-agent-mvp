@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
-from jobagent import main
+from jobagent import extractors, main
 from jobagent.config import DEFAULT_PROFILE, normalize_searches_config
 from jobagent.extractors import (
     SearchDiscovery,
@@ -227,3 +228,54 @@ def test_unread_jobnet_results_hold_checkpoint(monkeypatch, limited, phase):
     assert bool(main.SCAN_STATE["errors"]) == (not limited)
     assert main.SCAN_STATE["checkpoints_held"] == 1
     assert main.SCAN_STATE["checkpoints_committed"] == 0
+
+
+@pytest.mark.parametrize("limit, phase, committed", [(30, "complete", 1), (10, "partial", 0)])
+def test_jobnet_api_and_page_overlap(monkeypatch, limit, phase, committed):
+    config = _search_config()
+    config["scan"]["max_results_per_search"] = limit
+    page = AsyncMock()
+    dom = []
+    ads = []
+    for index in range(26):
+        url = f"https://jobnet.dk/find-job/{100000 + index}"
+        dom.append({"url": url, "title": f"Job {index}"})
+        ads.append({
+            "jobAdId": str(100000 + index), "title": f"Job {index}",
+            "publicationDate": "2026-07-20", "hiringOrgName": "Test",
+            "description": "Test af et struktureret jobopslag. " * 5,
+            "jobAdUrl": f"https://example.org/jobs/{index}" if index < 17 else url,
+        })
+
+    response = Mock(url="https://jobnet.dk/bff/findjob/search", status=200)
+    response.json = AsyncMock(return_value={"jobAds": ads, "total": 26})
+    page.on = Mock()
+    page.goto.side_effect = lambda *args, **kwargs: page.on.call_args.args[1](response)
+    page.eval_on_selector_all.return_value = dom
+    browser = AsyncMock()
+    browser.new_page.return_value = page
+    playwright = MagicMock()
+    playwright.__aenter__.return_value.chromium.launch = AsyncMock(return_value=browser)
+    monkeypatch.setattr("playwright.async_api.async_playwright", lambda: playwright)
+    monkeypatch.setattr(extractors, "_dismiss_cookie_banner", AsyncMock())
+    monkeypatch.setattr(extractors, "_find_visible_load_more", AsyncMock(return_value=None))
+
+    seen = []
+    async def discover(*args, on_progress, **kwargs):
+        def progress(update):
+            seen.append(update["listings_seen"])
+            on_progress(update)
+        return await extractors.discover_search_results(*args, on_progress=progress, **kwargs)
+
+    monkeypatch.setattr(main, "discover_search_results", discover)
+    monkeypatch.setattr(main, "load_json", lambda path: config if path == main.SEARCHES_PATH else DEFAULT_PROFILE)
+    save = Mock()
+    monkeypatch.setattr(main, "save_json", save)
+    monkeypatch.setattr(main, "_store_job", lambda *args, **kwargs: {"duplicate": False})
+    monkeypatch.setattr(main, "SCAN_STATE", main._new_scan_state())
+    asyncio.run(main._run_scan())
+
+    assert set(seen) == {26}
+    assert main.SCAN_STATE["processed"] == min(limit, 26)
+    assert main.SCAN_STATE["phase"] == phase
+    assert main.SCAN_STATE["checkpoints_committed"] == save.call_count == committed
